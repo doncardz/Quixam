@@ -1,0 +1,78 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  html,
+  body {
+    min-height: 100%;
+    background-color: #1a1c2c;
+    color: #f4f1de;
+    font-family: 'Space Mono', monospace;
+  }
+}
+
+@layer components {
+  .pixel-card {
+    @apply border-4 border-black bg-[#f4f1de] text-[#1a1c2c] shadow-[6px_6px_0px_#000];
+  }
+
+  .pixel-panel-dark {
+    @apply border-4 border-black bg-[#232742]/95 text-[#f4f1de] shadow-[4px_4px_0px_#000];
+  }
+
+  .pixel-btn {
+    @apply inline-flex items-center justify-center gap-2 border-4 border-black font-pixel text-xs sm:text-sm uppercase tracking-wide shadow-[4px_4px_0px_#000] transition-transform duration-75 select-none cursor-pointer active:translate-y-1 active:shadow-[1px_1px_0px_#000] disabled:opacity-50 disabled:cursor-not-allowed disabled:active:translate-y-0 disabled:active:shadow-[4px_4px_0px_#000];
+  }
+
+  .pixel-badge {
+    @apply inline-flex items-center border-2 border-black px-2.5 py-1 font-pixel text-[10px] uppercase tracking-wider shadow-[2px_2px_0px_#000];
+  }
+}
+
+/* Candy-cane festive pixel border stripe */
+.candy-cane-bar {
+  background-image: repeating-linear-gradient(
+    135deg,
+    #e43b44 0px,
+    #e43b44 10px,
+    #f4f1de 10px,
+    #f4f1de 20px
+  );
+}
+
+/* Crisp pixelated rendering for the retro canvas */
+.pixelated-canvas {
+  image-rendering: -moz-crisp-edges;
+  image-rendering: -webkit-crisp-edges;
+  image-rendering: pixelated;
+  image-rendering: crisp-edges;
+}
+
+/* Subtle CRT scanlines overlay (very faint so readability stays crisp) */
+.retro-scanlines {
+  background-image: repeating-linear-gradient(
+    to bottom,
+    rgba(0, 0, 0, 0) 0px,
+    rgba(0, 0, 0, 0) 3px,
+    rgba(0, 0, 0, 0.08) 3px,
+    rgba(0, 0, 0, 0.08) 4px
+  );
+}
+
+/* Pixelated custom scrollbar */
+::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+::-webkit-scrollbar-track {
+  background: #11121e;
+  border-left: 2px solid #000;
+}
+::-webkit-scrollbar-thumb {
+  background: #3b4678;
+  border: 2px solid #000;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: #ffcd75;
+}
