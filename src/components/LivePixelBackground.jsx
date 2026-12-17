@@ -1,12 +1,15 @@
 import React, { useEffect, useRef } from 'react';
 
 /**
- * LivePixelBackground (8-Bit Christmas Edition)
- * Renders a vibrant 8-bit winter night sky with twinkling stars, crescent moon,
- * snow-covered pine trees with Christmas lights, a pixel snowman & gift boxes,
- * snowy hills, top festive lights garland, and falling pixel snow.
+ * Theme-Adaptive Pixel Landscape Background
+ * - 'xmas': Crisp winter daytime sky, snowy hills, pine trees with holiday lights, cozy snow cottage, gentle falling snow.
+ * - 'meadow': Kizupi-inspired pastel sky, pixel clouds, pixel sun, rolling green hills, wooden fence, sunflowers, study cottage.
+ * - 'night': Calm deep indigo sky, crescent moon, twinkling stars, dark pine hills, warm lit cottage window.
+ *
+ * When `compact` is true (Quiz Arena & Results), the scenery gracefully recedes
+ * to a calm, low-profile strip along the bottom so exam reading stays 100% distraction-free.
  */
-export default function LivePixelBackground() {
+export default function LivePixelBackground({ theme = 'xmas', compact = false }) {
   const canvasRef = useRef(null);
 
   useEffect(() => {
@@ -22,39 +25,28 @@ export default function LivePixelBackground() {
 
     let width = 0;
     let height = 0;
+    let particles = [];
     let stars = [];
-    let snowflakes = [];
-    let trees = [];
     let animationId = 0;
 
     const seedScene = (w, h) => {
-      const starCount = Math.max(42, Math.floor((w * h) / 1050));
+      const starCount = Math.max(36, Math.floor((w * h) / 1500));
       stars = Array.from({ length: starCount }, (_, i) => ({
         x: Math.floor((((i * 73 + 17) % 997) / 997) * w),
-        y: Math.floor((((i * 191 + 53) % 991) / 991) * (h * 0.56)),
+        y: Math.floor((((i * 191 + 53) % 991) / 991) * (h * 0.52)),
         phase: (i * 0.87) % (Math.PI * 2),
-        speed: 1.0 + (i % 5) * 0.4,
-        big: i % 6 === 0,
-        tint: i % 4 === 0 ? '#ffcd75' : i % 7 === 0 ? '#ff7788' : '#ffffff',
+        speed: 0.9 + (i % 4) * 0.35,
+        tint: i % 4 === 0 ? '#ffe58f' : '#ffffff',
       }));
 
-      const flakeCount = Math.max(90, Math.floor((w * h) / 400));
-      snowflakes = Array.from({ length: flakeCount }, (_, i) => ({
+      const count = compact ? 22 : 55;
+      particles = Array.from({ length: count }, (_, i) => ({
         x: (((i * 137 + 29) % 1009) / 1009) * w,
         y: (((i * 263 + 71) % 1013) / 1013) * h,
-        speedY: 7 + (i % 6) * 2.8,
-        driftAmp: 2.0 + (i % 4) * 1.4,
-        driftPhase: (i * 0.65) % (Math.PI * 2),
-        size: i % 4 === 0 ? 2 : 1,
-        bright: i % 4 !== 0,
-      }));
-
-      const treeSpacing = 18;
-      const treeCount = Math.ceil(w / treeSpacing) + 1;
-      trees = Array.from({ length: treeCount }, (_, i) => ({
-        x: i * treeSpacing + ((i * 13) % 7) - 3,
-        scale: i % 3 === 0 ? 1.35 : i % 2 === 0 ? 1.05 : 0.85,
-        ornaments: true,
+        speedY: 4 + (i % 5) * 1.8,
+        drift: 1.2 + (i % 3) * 0.8,
+        phase: (i * 0.65) % (Math.PI * 2),
+        size: i % 5 === 0 ? 2 : 1,
       }));
     };
 
@@ -67,226 +59,263 @@ export default function LivePixelBackground() {
       seedScene(width, height);
     };
 
-    const drawPineTree = (x, baseY, scale, withLights, timeSec) => {
-      const trunkH = Math.max(2, Math.round(3 * scale));
+    const drawCloud = (x, y, scale = 1, color = '#ffffff') => {
+      ctx.fillStyle = color;
+      const w = Math.round(14 * scale);
+      ctx.fillRect(x, y, w, Math.round(2 * scale));
+      ctx.fillRect(x + Math.round(2 * scale), y - Math.round(2 * scale), Math.round(9 * scale), Math.round(2 * scale));
+      ctx.fillRect(x + Math.round(4 * scale), y - Math.round(3 * scale), Math.round(5 * scale), Math.round(1 * scale));
+    };
 
-      ctx.fillStyle = '#5d3a2c';
-      ctx.fillRect(x - 1, baseY - trunkH, 3, trunkH);
+    const drawSun = (x, y) => {
+      ctx.fillStyle = '#fde68a';
+      ctx.fillRect(x - 4, y - 4, 9, 9);
+      ctx.fillStyle = '#fbbf24';
+      ctx.fillRect(x - 3, y - 3, 7, 7);
+      // Pixel rays
+      ctx.fillStyle = '#fcd34d';
+      ctx.fillRect(x, y - 6, 1, 1);
+      ctx.fillRect(x, y + 6, 1, 1);
+      ctx.fillRect(x - 6, y, 1, 1);
+      ctx.fillRect(x + 6, y, 1, 1);
+      ctx.fillRect(x - 5, y - 5, 1, 1);
+      ctx.fillRect(x + 5, y - 5, 1, 1);
+      ctx.fillRect(x - 5, y + 5, 1, 1);
+      ctx.fillRect(x + 5, y + 5, 1, 1);
+    };
 
-      const tiers = [
-        { yOff: trunkH, w: Math.round(13 * scale), th: Math.round(6 * scale) },
-        {
-          yOff: trunkH + Math.round(4 * scale),
-          w: Math.round(10 * scale),
-          th: Math.round(6 * scale),
-        },
-        {
-          yOff: trunkH + Math.round(8 * scale),
-          w: Math.round(6 * scale),
-          th: Math.round(5 * scale),
-        },
-      ];
+    const drawPine = (x, baseY, scale, snowy, withLights, timeSec) => {
+      const th = Math.max(2, Math.round(3 * scale));
+      ctx.fillStyle = '#6b4423';
+      ctx.fillRect(x - 1, baseY - th, 2, th);
+      const green = theme === 'night' ? '#1b3b36' : snowy ? '#256b45' : '#2e854d';
+      const cap = snowy ? '#f1f7fc' : '#4fa865';
 
-      tiers.forEach((tier) => {
-        for (let row = 0; row < tier.th; row += 1) {
-          const rowW = Math.max(1, tier.w - row * 2);
-          const rx = x - Math.floor(rowW / 2);
-          const ry = baseY - tier.yOff - row;
-          ctx.fillStyle = row >= tier.th - 2 ? '#eef6ff' : '#266b47';
-          ctx.fillRect(rx, ry, rowW, 1);
+      for (let tier = 0; tier < 3; tier += 1) {
+        const tierW = Math.round((11 - tier * 3) * scale);
+        const tierH = Math.round(4 * scale);
+        const yStart = baseY - th - Math.round(tier * 3.2 * scale);
+        for (let r = 0; r < tierH; r += 1) {
+          const rw = Math.max(1, tierW - r * 2);
+          ctx.fillStyle = r >= tierH - 1 ? cap : green;
+          ctx.fillRect(x - Math.floor(rw / 2), yStart - r, rw, 1);
         }
-      });
+      }
 
       if (withLights) {
-        const blink = Math.floor(timeSec * 2.5 + x) % 2 === 0;
-        const topY = baseY - trunkH - Math.round(13 * scale);
-        ctx.fillStyle = '#ffcd75';
-        ctx.fillRect(x, topY, 1, 1);
-
-        ctx.fillStyle = blink ? '#e43b44' : '#ffcd75';
-        ctx.fillRect(x - 2, baseY - trunkH - Math.round(6 * scale), 1, 1);
-        ctx.fillStyle = blink ? '#ffcd75' : '#e43b44';
-        ctx.fillRect(x + 2, baseY - trunkH - Math.round(4 * scale), 1, 1);
-        ctx.fillStyle = blink ? '#73eff7' : '#38b764';
-        ctx.fillRect(x, baseY - trunkH - Math.round(2 * scale), 1, 1);
+        const blink = Math.floor(timeSec * 2 + x) % 2 === 0;
+        ctx.fillStyle = blink ? '#e63946' : '#ffd166';
+        ctx.fillRect(x - 2, baseY - th - Math.round(4 * scale), 1, 1);
+        ctx.fillStyle = blink ? '#ffd166' : '#38b764';
+        ctx.fillRect(x + 1, baseY - th - Math.round(6 * scale), 1, 1);
       }
     };
 
-    const drawPixelSnowman = (x, baseY) => {
-      // Bottom snowball
-      ctx.fillStyle = '#ffffff';
-      ctx.fillRect(x - 3, baseY - 5, 7, 5);
-      // Middle snowball
-      ctx.fillRect(x - 2, baseY - 9, 5, 4);
-      // Head
-      ctx.fillRect(x - 2, baseY - 13, 5, 4);
-      // Red scarf
-      ctx.fillStyle = '#e43b44';
-      ctx.fillRect(x - 2, baseY - 9, 5, 1);
-      ctx.fillRect(x + 2, baseY - 8, 1, 2);
-      // Eyes & buttons
-      ctx.fillStyle = '#1a1c2c';
-      ctx.fillRect(x - 1, baseY - 12, 1, 1);
-      ctx.fillRect(x + 1, baseY - 12, 1, 1);
-      ctx.fillRect(x, baseY - 7, 1, 1);
-      ctx.fillRect(x, baseY - 5, 1, 1);
-      // Carrot nose
-      ctx.fillStyle = '#ef7d57';
-      ctx.fillRect(x, baseY - 11, 2, 1);
-      // Top hat
-      ctx.fillStyle = '#1a1c2c';
-      ctx.fillRect(x - 3, baseY - 14, 7, 1);
-      ctx.fillRect(x - 2, baseY - 17, 5, 3);
-      ctx.fillStyle = '#e43b44';
-      ctx.fillRect(x - 2, baseY - 15, 5, 1);
+    const drawCottage = (x, baseY, snowy) => {
+      // Walls
+      ctx.fillStyle = theme === 'night' ? '#2c3347' : '#f4ebd9';
+      ctx.fillRect(x, baseY - 12, 18, 12);
+      // Roof
+      const roofColor = snowy ? '#c92a37' : theme === 'night' ? '#3f2e3e' : '#b84233';
+      for (let r = 0; r < 6; r += 1) {
+        ctx.fillStyle = snowy && r === 5 ? '#ffffff' : roofColor;
+        ctx.fillRect(x - 2 + r, baseY - 12 - r, 22 - r * 2, 1);
+      }
+      if (snowy) {
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(x - 2, baseY - 12, 22, 1);
+      }
+      // Door
+      ctx.fillStyle = '#7c4d2b';
+      ctx.fillRect(x + 3, baseY - 7, 4, 7);
+      // Warm Window
+      ctx.fillStyle = theme === 'night' ? '#facc15' : '#fde68a';
+      ctx.fillRect(x + 10, baseY - 8, 5, 4);
+      ctx.fillStyle = '#7c4d2b';
+      ctx.fillRect(x + 12, baseY - 8, 1, 4);
+      ctx.fillRect(x + 10, baseY - 6, 5, 1);
     };
 
-    const drawGiftBox = (x, baseY, boxColor, ribbonColor) => {
-      ctx.fillStyle = boxColor;
-      ctx.fillRect(x, baseY - 5, 6, 5);
-      ctx.fillStyle = ribbonColor;
-      ctx.fillRect(x + 2, baseY - 5, 2, 5);
-      ctx.fillRect(x, baseY - 3, 6, 1);
-      ctx.fillRect(x + 1, baseY - 6, 4, 1);
-    };
-
-    const drawTopGarland = (timeSec) => {
-      ctx.fillStyle = '#1b4332';
-      ctx.fillRect(0, 0, width, 2);
-
-      const bulbColors = ['#e43b44', '#ffcd75', '#38b764', '#73eff7'];
-      const phase = Math.floor(timeSec * 2);
-      for (let x = 4; x < width; x += 10) {
-        const idx = (Math.floor(x / 10) + phase) % bulbColors.length;
-        const drop = Math.floor(x / 10) % 2 === 0 ? 2 : 3;
-        ctx.fillStyle = bulbColors[idx];
-        ctx.fillRect(x, drop, 2, 2);
+    const drawFence = (y, w) => {
+      const postColor = theme === 'night' ? '#36415c' : '#9c7149';
+      const railColor = theme === 'night' ? '#2a334a' : '#b6895c';
+      ctx.fillStyle = railColor;
+      ctx.fillRect(0, y - 3, w, 1);
+      ctx.fillRect(0, y - 1, w, 1);
+      ctx.fillStyle = postColor;
+      for (let px = 4; px < w; px += 8) {
+        ctx.fillRect(px, y - 5, 2, 5);
       }
     };
 
-    const renderFrame = (timeSec) => {
-      const horizonY = Math.floor(height * 0.8);
+    const drawFrame = (timeMs) => {
+      const timeSec = timeMs * 0.001;
+      const w = width;
+      const h = height;
 
-      // 1. Stepped winter midnight-blue sky
-      const skyBands = ['#0f172a', '#16203a', '#1d2b4f', '#243663', '#2c4278'];
-      const bandHeight = Math.ceil(horizonY / skyBands.length);
-      skyBands.forEach((color, idx) => {
-        ctx.fillStyle = color;
-        ctx.fillRect(0, idx * bandHeight, width, bandHeight + 1);
-      });
+      // 1. Sky / Canvas Backdrop
+      if (theme === 'night') {
+        const grad = ctx.createLinearGradient(0, 0, 0, h);
+        grad.addColorStop(0, '#0b0e17');
+        grad.addColorStop(0.65, '#111520');
+        grad.addColorStop(1, '#161c2c');
+        ctx.fillStyle = grad;
+        ctx.fillRect(0, 0, w, h);
+      } else if (theme === 'meadow') {
+        const grad = ctx.createLinearGradient(0, 0, 0, h);
+        grad.addColorStop(0, compact ? '#f3efe2' : '#dcf0f5');
+        grad.addColorStop(0.52, '#f3efe2');
+        grad.addColorStop(1, '#f3efe2');
+        ctx.fillStyle = grad;
+        ctx.fillRect(0, 0, w, h);
+      } else {
+        // Xmas bright crisp winter sky
+        const grad = ctx.createLinearGradient(0, 0, 0, h);
+        grad.addColorStop(0, compact ? '#f6f4ec' : '#dceefb');
+        grad.addColorStop(0.55, '#f6f4ec');
+        grad.addColorStop(1, '#f6f4ec');
+        ctx.fillStyle = grad;
+        ctx.fillRect(0, 0, w, h);
+      }
 
-      // 2. Pixel crescent moon
-      const moonX = Math.floor(width * 0.88);
-      const moonY = Math.floor(height * 0.12);
-      ctx.fillStyle = '#ffcd75';
-      ctx.fillRect(moonX, moonY, 9, 9);
-      ctx.fillRect(moonX + 2, moonY - 2, 5, 13);
-      ctx.fillRect(moonX - 2, moonY + 2, 13, 5);
-      ctx.fillStyle = skyBands[0];
-      ctx.fillRect(moonX + 4, moonY - 1, 6, 8);
+      // 2. Sky accents (only in full Upload/Home mode, or subtle stars on Night)
+      if (!compact) {
+        if (theme === 'meadow') {
+          const drift = prefersReducedMotion ? 0 : Math.floor((timeSec * 1.4) % (w + 30)) - 15;
+          drawCloud((Math.floor(w * 0.14) + drift) % w, Math.floor(h * 0.2), 1.1, '#ffffff');
+          drawCloud((Math.floor(w * 0.34) + Math.floor(drift * 0.6)) % w, Math.floor(h * 0.14), 0.75, '#ffffff');
+          drawSun(Math.floor(w * 0.82), Math.floor(h * 0.2));
+        } else if (theme === 'xmas') {
+          const drift = prefersReducedMotion ? 0 : Math.floor((timeSec * 1.1) % (w + 30)) - 15;
+          drawCloud((Math.floor(w * 0.16) + drift) % w, Math.floor(h * 0.18), 1.0, '#ffffff');
+          drawCloud((Math.floor(w * 0.78) + Math.floor(drift * 0.5)) % w, Math.floor(h * 0.16), 0.85, '#ffffff');
+        }
+      }
 
-      // 3. Twinkling festive stars
-      for (let i = 0; i < stars.length; i += 1) {
-        const st = stars[i];
-        const pulse = Math.sin(timeSec * st.speed + st.phase);
-        if (pulse < -0.45) continue;
-        ctx.fillStyle = st.tint;
-        if (st.big && pulse > 0.25) {
-          ctx.fillRect(st.x, st.y, 1, 1);
-          ctx.fillRect(st.x - 1, st.y, 1, 1);
-          ctx.fillRect(st.x + 1, st.y, 1, 1);
-          ctx.fillRect(st.x, st.y - 1, 1, 1);
-          ctx.fillRect(st.x, st.y + 1, 1, 1);
+      if (theme === 'night') {
+        for (const st of stars) {
+          const tw = prefersReducedMotion
+            ? 0.75
+            : 0.35 + 0.65 * (0.5 + 0.5 * Math.sin(timeSec * st.speed + st.phase));
+          if (tw > 0.35) {
+            ctx.fillStyle = st.tint;
+            ctx.fillRect(st.x, st.y, 1, 1);
+          }
+        }
+        if (!compact) {
+          // Crescent Moon
+          const mx = Math.floor(w * 0.84);
+          const my = Math.floor(h * 0.18);
+          ctx.fillStyle = '#fde68a';
+          ctx.fillRect(mx - 3, my - 3, 6, 6);
+          ctx.fillStyle = '#0b0e17';
+          ctx.fillRect(mx - 1, my - 4, 5, 5);
+        }
+      }
+
+      // 3. Ground / Rolling Pixel Hills
+      const groundY = compact ? h - 8 : Math.floor(h * 0.8);
+
+      // Far hills (only full mode)
+      if (!compact) {
+        const farColor =
+          theme === 'xmas' ? '#d7e8f5' : theme === 'meadow' ? '#b8db98' : '#1b2338';
+        ctx.fillStyle = farColor;
+        for (let x = 0; x < w; x += 1) {
+          const hill = Math.floor(Math.sin(x * 0.032) * 6 + Math.cos(x * 0.017) * 4);
+          const yTop = groundY - 6 + hill;
+          ctx.fillRect(x, yTop, 1, h - yTop);
+        }
+      }
+
+      // Near ground strip
+      const groundColor =
+        theme === 'xmas' ? '#e7f1f9' : theme === 'meadow' ? '#95cc6e' : '#182133';
+      const groundEdge =
+        theme === 'xmas' ? '#c8ddf0' : theme === 'meadow' ? '#79b553' : '#25324d';
+
+      ctx.fillStyle = groundColor;
+      ctx.fillRect(0, groundY, w, h - groundY);
+      ctx.fillStyle = groundEdge;
+      for (let x = 0; x < w; x += 1) {
+        const bump = Math.floor(Math.sin(x * 0.09) * 1.5);
+        ctx.fillRect(x, groundY + bump, 1, 2);
+      }
+
+      // Full-mode foreground details (Fence, Trees, Cottage, Sunflowers)
+      if (!compact) {
+        if (theme === 'meadow') {
+          drawFence(groundY + 1, w);
+          drawCottage(Math.floor(w * 0.78), groundY + 4, false);
+          // Scattered pixel sunflowers
+          for (let fx = 10; fx < w - 10; fx += 24) {
+            if (Math.abs(fx - w * 0.78) < 28) continue;
+            const fy = groundY + 6 + ((fx * 7) % 8);
+            ctx.fillStyle = '#3d8b40';
+            ctx.fillRect(fx, fy, 1, 4);
+            ctx.fillStyle = '#fbbf24';
+            ctx.fillRect(fx - 1, fy - 2, 3, 3);
+            ctx.fillStyle = '#78350f';
+            ctx.fillRect(fx, fy - 1, 1, 1);
+          }
+        } else if (theme === 'xmas') {
+          drawFence(groundY + 1, w);
+          drawCottage(Math.floor(w * 0.78), groundY + 4, true);
+          for (let tx = 14; tx < w - 12; tx += 26) {
+            if (Math.abs(tx - w * 0.78) < 30 || Math.abs(tx - w * 0.5) < 35) continue;
+            drawPine(tx, groundY + 2, tx % 2 === 0 ? 1.0 : 0.85, true, true, timeSec);
+          }
         } else {
-          ctx.fillRect(st.x, st.y, 1, 1);
+          drawCottage(Math.floor(w * 0.78), groundY + 4, false);
+          for (let tx = 14; tx < w - 12; tx += 28) {
+            if (Math.abs(tx - w * 0.78) < 30) continue;
+            drawPine(tx, groundY + 2, 0.9, false, false, timeSec);
+          }
+        }
+      } else {
+        // Subtle tiny wildflowers / snow tufts on the compact bottom strip
+        for (let fx = 12; fx < w - 12; fx += 22) {
+          ctx.fillStyle =
+            theme === 'xmas' ? '#ffffff' : theme === 'meadow' ? '#fde047' : '#334155';
+          ctx.fillRect(fx, groundY + 3, 1, 1);
         }
       }
 
-      // 4. Distant snowy hills
-      ctx.fillStyle = '#31477a';
-      for (let x = 0; x < width; x += 3) {
-        const h = Math.floor(
-          10 + Math.sin(x / 18) * 6 + Math.cos(x / 11) * 3
-        );
-        ctx.fillRect(x, horizonY - h, 3, h + 2);
-      }
-
-      // 5. Snow-capped Christmas pine trees
-      for (let i = 0; i < trees.length; i += 1) {
-        const t = trees[i];
-        drawPineTree(t.x, horizonY + 3, t.scale, t.ornaments, timeSec);
-      }
-
-      // 6. Bright snowy winter ground
-      ctx.fillStyle = '#f0f7ff';
-      ctx.fillRect(0, horizonY, width, 4);
-      ctx.fillStyle = '#c5dcf2';
-      ctx.fillRect(0, horizonY + 4, width, 6);
-      ctx.fillStyle = '#8eb1d6';
-      ctx.fillRect(0, horizonY + 10, width, height - horizonY - 10);
-
-      // Snowman on left & festive gift boxes on right (visible on wider screens)
-      drawPixelSnowman(12, horizonY + 4);
-      drawGiftBox(width - 18, horizonY + 4, '#e43b44', '#ffcd75');
-      drawGiftBox(width - 10, horizonY + 4, '#38b764', '#f4f1de');
-
-      // Snow sparkles on ground
-      ctx.fillStyle = '#ffffff';
-      for (let x = 4; x < width; x += 12) {
-        if ((x + Math.floor(timeSec * 3)) % 24 < 12) {
-          ctx.fillRect(x, horizonY + 2, 1, 1);
+      // 4. Gentle falling pixel snow on Xmas theme
+      if (theme === 'xmas') {
+        ctx.fillStyle = '#ffffff';
+        for (const p of particles) {
+          const py = prefersReducedMotion ? p.y : (p.y + timeSec * p.speedY) % h;
+          const px = prefersReducedMotion
+            ? p.x
+            : (p.x + Math.sin(timeSec * 0.9 + p.phase) * p.drift + w) % w;
+          ctx.fillRect(Math.floor(px), Math.floor(py), p.size, p.size);
         }
       }
+    };
 
-      // 7. Falling 8-bit pixel snow
-      for (let i = 0; i < snowflakes.length; i += 1) {
-        const f = snowflakes[i];
-        const fy = (f.y + timeSec * f.speedY) % (height + 4);
-        const fx =
-          (f.x + Math.sin(timeSec * 1.2 + f.driftPhase) * f.driftAmp + width) %
-          width;
-        ctx.fillStyle = f.bright ? '#ffffff' : '#cce4ff';
-        ctx.fillRect(Math.floor(fx), Math.floor(fy), f.size, f.size);
+    const tick = (now) => {
+      drawFrame(now);
+      if (!prefersReducedMotion) {
+        animationId = window.requestAnimationFrame(tick);
       }
-
-      // 8. Top festive pixel Christmas lights garland
-      drawTopGarland(timeSec);
     };
 
     resize();
     window.addEventListener('resize', resize);
-
-    const startTime = performance.now();
-    const loop = (now) => {
-      const elapsed = (now - startTime) / 1000;
-      renderFrame(elapsed);
-      if (!prefersReducedMotion) {
-        animationId = window.requestAnimationFrame(loop);
-      }
-    };
-
-    if (prefersReducedMotion) {
-      renderFrame(0);
-    } else {
-      animationId = window.requestAnimationFrame(loop);
-    }
+    animationId = window.requestAnimationFrame(tick);
 
     return () => {
       window.removeEventListener('resize', resize);
-      if (animationId) window.cancelAnimationFrame(animationId);
+      window.cancelAnimationFrame(animationId);
     };
-  }, []);
+  }, [theme, compact]);
 
   return (
-    <div
-      className="fixed inset-0 z-0 overflow-hidden pointer-events-none"
+    <canvas
+      ref={canvasRef}
       aria-hidden="true"
-    >
-      <canvas
-        ref={canvasRef}
-        className="w-full h-full block pixelated-canvas"
-      />
-      <div className="absolute inset-0 retro-scanlines opacity-30" />
-    </div>
+      className="fixed inset-0 w-full h-full pointer-events-none z-0 pixelated-canvas"
+    />
   );
 }

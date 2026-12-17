@@ -1,10 +1,19 @@
 /**
- * Synthesized 8-bit chiptune SFX & Christmas BGM Medley
- * ("Jingle Bells" + "We Wish You a Merry Christmas") using Web Audio API.
- * Includes automatic BGM volume ducking so victory/loser SFX stay crystal clear.
+ * Quixam Audio Engine
+ * - Synthesized SFX ('correct', 'wrong', 'hint', 'click', 'complete')
+ * - Multi-track BGM selector:
+ *   1. 'lofi'  -> Bundled Lo-Fi Chill track (/audio/lofi-chill.mp3)
+ *   2. 'xmas'  -> Synthesized 8-bit Christmas Medley (Jingle Bells + We Wish You a Merry Christmas)
+ *   3. 'custom'-> Any local audio file chosen by the user
+ *   4. 'off'   -> Silent
+ * - Automatic BGM ducking whenever SFX plays so feedback stays crystal clear.
  */
 let audioCtx = null;
 let bgmMasterGain = null;
+let htmlAudio = null;
+let htmlAudioBaseVolume = 0.4;
+let duckTimeout = null;
+let currentTrack = 'off';
 
 function getContext() {
   if (typeof window === 'undefined') return null;
@@ -24,11 +33,21 @@ function getContext() {
 
 function duckBgm(durationSec = 0.85) {
   const ctx = getContext();
-  if (!ctx || !bgmMasterGain) return;
-  const now = ctx.currentTime;
-  bgmMasterGain.gain.cancelScheduledValues(now);
-  bgmMasterGain.gain.setTargetAtTime(0.22, now, 0.02);
-  bgmMasterGain.gain.setTargetAtTime(1.0, now + durationSec, 0.12);
+  if (ctx && bgmMasterGain) {
+    const now = ctx.currentTime;
+    bgmMasterGain.gain.cancelScheduledValues(now);
+    bgmMasterGain.gain.setTargetAtTime(0.22, now, 0.02);
+    bgmMasterGain.gain.setTargetAtTime(1.0, now + durationSec, 0.12);
+  }
+  if (htmlAudio && !htmlAudio.paused) {
+    htmlAudio.volume = Math.max(0.08, htmlAudioBaseVolume * 0.3);
+    if (duckTimeout) window.clearTimeout(duckTimeout);
+    duckTimeout = window.setTimeout(() => {
+      if (htmlAudio) {
+        htmlAudio.volume = htmlAudioBaseVolume;
+      }
+    }, Math.round(durationSec * 1000));
+  }
 }
 
 function playTone(
@@ -64,46 +83,37 @@ function playTone(
   osc.stop(now + duration + 0.02);
 }
 
-/**
- * Sound effects:
- * - 'correct': cheerful 8-bit coin/victory arpeggio
- * - 'wrong': classic 8-bit "loser" sad trombone (wah-wah-wah-waaaah!)
- * - 'hint': magical sleigh-bell twinkle
- * - 'click': crisp retro blip
- * - 'complete': holiday stage clear fanfare
- */
 export function playSfx(kind, enabled = true) {
   if (!enabled) return;
   try {
     switch (kind) {
       case 'correct':
         duckBgm(0.55);
-        playTone(523.25, 0.0, 0.08, 'square', 0.09); // C5
-        playTone(659.25, 0.07, 0.08, 'square', 0.09); // E5
-        playTone(783.99, 0.14, 0.09, 'square', 0.09); // G5
-        playTone(1046.5, 0.22, 0.24, 'square', 0.1); // C6
+        playTone(523.25, 0.0, 0.08, 'triangle', 0.11);
+        playTone(659.25, 0.07, 0.08, 'triangle', 0.11);
+        playTone(783.99, 0.14, 0.09, 'triangle', 0.11);
+        playTone(1046.5, 0.22, 0.24, 'triangle', 0.12);
         break;
       case 'wrong':
-        // Classic 8-bit "loser" wah-wah-wah-waaaaah descending fail
-        duckBgm(1.05);
-        playTone(311.13, 0.0, 0.17, 'sawtooth', 0.1); // Eb4
-        playTone(293.66, 0.18, 0.17, 'sawtooth', 0.1); // D4
-        playTone(277.18, 0.36, 0.17, 'sawtooth', 0.1); // C#4
-        playTone(261.63, 0.54, 0.48, 'sawtooth', 0.11, 208.0); // C4 -> bend down
+        duckBgm(0.95);
+        playTone(311.13, 0.0, 0.15, 'sawtooth', 0.075);
+        playTone(293.66, 0.16, 0.15, 'sawtooth', 0.075);
+        playTone(277.18, 0.32, 0.15, 'sawtooth', 0.075);
+        playTone(261.63, 0.48, 0.42, 'sawtooth', 0.085, 208.0);
         break;
       case 'hint':
         playTone(659.25, 0.0, 0.07, 'triangle', 0.09);
         playTone(987.77, 0.07, 0.13, 'triangle', 0.09);
         break;
       case 'click':
-        playTone(500, 0.0, 0.038, 'square', 0.04);
+        playTone(540, 0.0, 0.032, 'triangle', 0.045);
         break;
       case 'complete':
         duckBgm(0.8);
-        playTone(523.25, 0.0, 0.09, 'square', 0.09);
-        playTone(659.25, 0.09, 0.09, 'square', 0.09);
-        playTone(783.99, 0.18, 0.09, 'square', 0.09);
-        playTone(1046.5, 0.27, 0.32, 'square', 0.1);
+        playTone(523.25, 0.0, 0.09, 'triangle', 0.11);
+        playTone(659.25, 0.09, 0.09, 'triangle', 0.11);
+        playTone(783.99, 0.18, 0.09, 'triangle', 0.11);
+        playTone(1046.5, 0.27, 0.32, 'triangle', 0.12);
         break;
       default:
         break;
@@ -113,7 +123,7 @@ export function playSfx(kind, enabled = true) {
   }
 }
 
-// --- 8-Bit Christmas Chiptune Medley (Jingle Bells + We Wish You a Merry Christmas) ---
+// --- 8-Bit Christmas Chiptune Medley ---
 
 const NOTE = {
   REST: 0,
@@ -142,9 +152,7 @@ const NOTE = {
   A5: 880.0,
 };
 
-// [melodyFreq, bassFreq, beats]
 const XMAS_MEDLEY_SEQ = [
-  // === Part 1: Jingle Bells ===
   [NOTE.E5, NOTE.C3, 1],
   [NOTE.E5, NOTE.REST, 1],
   [NOTE.E5, NOTE.G3, 2],
@@ -172,7 +180,6 @@ const XMAS_MEDLEY_SEQ = [
   [NOTE.E5, NOTE.D3, 1],
   [NOTE.D5, NOTE.G3, 2],
   [NOTE.G5, NOTE.G3, 2],
-  // Second half of Jingle Bells
   [NOTE.E5, NOTE.C3, 1],
   [NOTE.E5, NOTE.REST, 1],
   [NOTE.E5, NOTE.G3, 2],
@@ -200,8 +207,6 @@ const XMAS_MEDLEY_SEQ = [
   [NOTE.D5, NOTE.G3, 1],
   [NOTE.C5, NOTE.C3, 3],
   [NOTE.REST, NOTE.REST, 1],
-
-  // === Part 2: We Wish You a Merry Christmas ===
   [NOTE.G4, NOTE.G2, 1],
   [NOTE.C5, NOTE.C3, 1],
   [NOTE.C5, NOTE.C3, 0.5],
@@ -253,10 +258,10 @@ export function startXmasBgm() {
     const durSec = (beats * BEAT_MS) / 1000;
 
     if (melody) {
-      playTone(melody, 0, durSec * 0.82, 'square', 0.03, null, bgmMasterGain);
+      playTone(melody, 0, durSec * 0.82, 'square', 0.026, null, bgmMasterGain);
     }
     if (bass) {
-      playTone(bass, 0, durSec * 0.75, 'triangle', 0.042, null, bgmMasterGain);
+      playTone(bass, 0, durSec * 0.75, 'triangle', 0.038, null, bgmMasterGain);
     }
 
     bgmStep = (bgmStep + 1) % XMAS_MEDLEY_SEQ.length;
@@ -274,6 +279,49 @@ export function stopXmasBgm() {
   }
 }
 
-export function isXmasBgmPlaying() {
-  return bgmRunning;
+function stopHtmlAudio() {
+  if (htmlAudio) {
+    htmlAudio.pause();
+    htmlAudio.currentTime = 0;
+  }
+}
+
+function playHtmlAudio(src) {
+  if (typeof window === 'undefined') return;
+  if (!htmlAudio) {
+    htmlAudio = new Audio();
+    htmlAudio.loop = true;
+  }
+  if (htmlAudio.src !== new URL(src, window.location.href).href) {
+    htmlAudio.src = src;
+  }
+  htmlAudio.volume = htmlAudioBaseVolume;
+  htmlAudio.play().catch(() => {
+    // Autoplay blocked until next user gesture
+  });
+}
+
+export function setBgmTrack(trackId, customUrl = '') {
+  currentTrack = trackId || 'off';
+  stopXmasBgm();
+  stopHtmlAudio();
+
+  if (currentTrack === 'xmas') {
+    startXmasBgm();
+  } else if (currentTrack === 'lofi') {
+    const base = import.meta.env.BASE_URL || '/';
+    playHtmlAudio(`${base}audio/lofi-chill.mp3`);
+  } else if (currentTrack === 'custom' && customUrl) {
+    playHtmlAudio(customUrl);
+  }
+}
+
+export function stopAllBgm() {
+  currentTrack = 'off';
+  stopXmasBgm();
+  stopHtmlAudio();
+}
+
+export function getCurrentBgmTrack() {
+  return currentTrack;
 }

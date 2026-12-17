@@ -1,63 +1,92 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { buildAnswerExplanation } from '../utils/pdfParser';
+import {
+  IconCheck,
+  IconCopy,
+  IconFlag,
+  IconPrinter,
+  IconRefresh,
+  IconShuffle,
+  IconUpload,
+} from './Icons.jsx';
+import { PixelOwlMascot } from './PixelMascot.jsx';
 
-function getRank(accuracy) {
-  if (accuracy >= 95) return { grade: 'S', label: 'SANTA SCHOLAR', color: '#ffcd75' };
-  if (accuracy >= 80) return { grade: 'A', label: 'EXAM CHAMPION', color: '#38b764' };
-  if (accuracy >= 65) return { grade: 'B', label: 'SOLID ADVENTURER', color: '#73eff7' };
-  if (accuracy >= 50) return { grade: 'C', label: 'TRAINING REQUIRED', color: '#ef7d57' };
-  return { grade: 'D', label: 'KEEP GRINDING!', color: '#e43b44' };
+function getRank(accuracy, theme) {
+  if (accuracy >= 95)
+    return {
+      grade: 'S',
+      label: theme === 'xmas' ? 'Holiday Honor Roll' : 'Mastery Scholar',
+      tone: 'success',
+    };
+  if (accuracy >= 80) return { grade: 'A', label: 'Exam Ready', tone: 'success' };
+  if (accuracy >= 65) return { grade: 'B', label: 'Solid Progress', tone: 'accent' };
+  if (accuracy >= 50) return { grade: 'C', label: 'Keep Practicing', tone: 'warn' };
+  return { grade: 'D', label: 'Review Recommended', tone: 'error' };
 }
 
 export default function ResultScreen({
+  theme = 'xmas',
   deckTitle,
   questions,
   selectedAnswers,
   selfCheckMarks,
-  bgmEnabled,
-  onToggleBgm,
+  flaggedIds = {},
   onRetryMissed,
   onShuffleReplayAll,
   onPlayAgainNewPdf,
 }) {
+  const [copied, setCopied] = useState(false);
+
   const total = questions.length;
   let correctCount = 0;
   let wrongCount = 0;
-  const missedQuestions = [];
+  const reviewItems = [];
 
   for (const q of questions) {
     const picked = selectedAnswers[q.id] || null;
     const isSelfCheck = !q.correctAnswer;
+    const isFlagged = Boolean(flaggedIds[q.id]);
+
+    let isCorrectItem = false;
+    let reason = '';
 
     if (isSelfCheck) {
       if (selfCheckMarks[q.id] === 'correct') {
-        correctCount += 1;
+        isCorrectItem = true;
       } else {
-        wrongCount += 1;
-        missedQuestions.push({
-          ...q,
-          userAnswer: picked,
-          reason:
-            selfCheckMarks[q.id] === 'review'
-              ? 'Flagged for Review'
-              : 'Unanswered',
-        });
+        reason =
+          selfCheckMarks[q.id] === 'review' ? 'Marked for Review' : 'Unanswered';
       }
     } else if (picked === q.correctAnswer) {
+      isCorrectItem = true;
+    } else {
+      reason = picked ? 'Incorrect' : 'Unanswered';
+    }
+
+    if (isCorrectItem) {
       correctCount += 1;
+      if (isFlagged) {
+        reviewItems.push({
+          ...q,
+          userAnswer: picked,
+          reason: 'Flagged',
+          isFlaggedOnly: true,
+        });
+      }
     } else {
       wrongCount += 1;
-      missedQuestions.push({
+      reviewItems.push({
         ...q,
         userAnswer: picked,
-        reason: picked ? 'Incorrect' : 'Unanswered',
+        reason: isFlagged ? `${reason} • Flagged` : reason,
+        isFlaggedOnly: false,
       });
     }
   }
 
   const accuracy = total > 0 ? Math.round((correctCount / total) * 100) : 0;
   const totalXp = correctCount * 100;
-  const rank = getRank(accuracy);
+  const rank = getRank(accuracy, theme);
 
   const getOptionText = (q, letter) => {
     if (!letter) return 'No answer selected';
@@ -65,190 +94,304 @@ export default function ResultScreen({
     return found ? `[${letter}] ${found.text}` : `[${letter}]`;
   };
 
+  const handleCopyCramSheet = async () => {
+    const lines = [
+      `# ${deckTitle} — Review Cram Sheet`,
+      `Score: ${correctCount}/${total} (${accuracy}%)`,
+      '',
+      ...reviewItems.map((item) => {
+        const exp = buildAnswerExplanation(item, item.userAnswer);
+        return [
+          `Q${item.number}: ${item.question}`,
+          item.correctAnswer
+            ? `Correct: ${getOptionText(item, item.correctAnswer)}`
+            : `Your pick: ${getOptionText(item, item.userAnswer)}`,
+          exp ? `Note: ${exp}` : '',
+          '',
+        ]
+          .filter(Boolean)
+          .join('\n');
+      }),
+    ];
+
+    try {
+      await navigator.clipboard.writeText(lines.join('\n'));
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 2000);
+    } catch {
+      // Clipboard blocked
+    }
+  };
+
+  const rankBg =
+    rank.tone === 'success'
+      ? 'var(--q-success-soft)'
+      : rank.tone === 'error'
+      ? 'var(--q-error-soft)'
+      : rank.tone === 'warn'
+      ? 'var(--q-warn-soft)'
+      : 'var(--q-accent-soft)';
+  const rankColor =
+    rank.tone === 'success'
+      ? 'var(--q-success)'
+      : rank.tone === 'error'
+      ? 'var(--q-error)'
+      : rank.tone === 'warn'
+      ? 'var(--q-warn)'
+      : 'var(--q-accent)';
+
   return (
-    <div className="w-full max-w-3xl mx-auto px-3 sm:px-5 py-2.5 flex flex-col gap-3">
-      {/* Header Row */}
-      <div className="flex items-center justify-between gap-2">
-        <span className="pixel-badge bg-[#38b764] text-white !text-[9px]">
-          ❄ STAGE CLEAR
-        </span>
-        <button
-          type="button"
-          onClick={onToggleBgm}
-          className={`pixel-btn px-2.5 py-1.5 !text-[9px] ${
-            bgmEnabled
-              ? 'bg-[#38b764] hover:bg-[#42cb71] text-white'
-              : 'bg-[#232742] hover:bg-[#313a63] text-[#f4f1de]'
-          }`}
-        >
-          {bgmEnabled ? '♫ XMAS BGM: ON' : '♫ XMAS BGM: OFF'}
-        </button>
-      </div>
-
-      <div className="text-center select-none">
-        <h1
-          className="font-pixel text-xl sm:text-3xl text-[#ffcd75]"
-          style={{
-            textShadow:
-              '3px 3px 0px #000, -2px -2px 0px #000, 2px -2px 0px #000, -2px 2px 0px #000',
-          }}
-        >
-          QUEST COMPLETE!
-        </h1>
-        <p className="mt-1 font-retro text-xs text-[#f4f1de]/90 drop-shadow-[0_1px_1px_rgba(0,0,0,0.9)]">
-          {deckTitle}
-        </p>
-      </div>
-
-      {/* Compact Score Summary Card with Candy-Cane Top Trim */}
-      <section className="pixel-card overflow-hidden">
-        <div className="h-2.5 w-full candy-cane-bar border-b-4 border-black" />
-        <div className="p-4">
-          <div className="flex flex-col sm:flex-row items-center gap-4">
-            <div className="shrink-0 w-20 h-20 border-4 border-black bg-[#1a1c2c] flex flex-col items-center justify-center shadow-[3px_3px_0px_#000]">
-              <span className="font-pixel text-[8px] text-[#f4f1de]/75">
-                RANK
-              </span>
-              <span
-                className="font-pixel text-3xl"
-                style={{ color: rank.color }}
+    <div className="w-full max-w-3xl mx-auto px-3.5 sm:px-6 py-5 sm:py-8 pb-16 safe-bottom flex flex-col gap-5">
+      {/* Score Summary Folio */}
+      <section className="q-card p-5 sm:p-6 space-y-5">
+        <div className="flex items-center justify-between gap-3">
+          <div className="flex items-center gap-3 min-w-0">
+            <PixelOwlMascot theme={theme} size={44} />
+            <div className="min-w-0">
+              <h1 className="text-lg sm:text-2xl font-extrabold tracking-tight truncate">
+                {rank.label}
+              </h1>
+              <p
+                className="text-xs mt-0.5 truncate"
+                style={{ color: 'var(--q-ink-muted)' }}
               >
-                {rank.grade}
-              </span>
-            </div>
-
-            <div className="flex-1 w-full">
-              <p className="font-pixel text-[10px] text-[#1a1c2c] mb-2 text-center sm:text-left">
-                ★ {rank.label} ★
+                {deckTitle} • {total} Qs
               </p>
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-                <div className="border-2 border-black bg-[#e9e4c9] p-2 text-center">
-                  <span className="block font-pixel text-[8px] text-[#1a1c2c]/70">
-                    CORRECT
-                  </span>
-                  <span className="font-pixel text-xs sm:text-sm text-[#38b764]">
-                    ✓ {correctCount}
-                  </span>
-                </div>
-                <div className="border-2 border-black bg-[#e9e4c9] p-2 text-center">
-                  <span className="block font-pixel text-[8px] text-[#1a1c2c]/70">
-                    WRONG
-                  </span>
-                  <span className="font-pixel text-xs sm:text-sm text-[#e43b44]">
-                    ✖ {wrongCount}
-                  </span>
-                </div>
-                <div className="border-2 border-black bg-[#e9e4c9] p-2 text-center">
-                  <span className="block font-pixel text-[8px] text-[#1a1c2c]/70">
-                    ACCURACY
-                  </span>
-                  <span className="font-pixel text-xs sm:text-sm text-[#1a1c2c]">
-                    {accuracy}%
-                  </span>
-                </div>
-                <div className="border-2 border-black bg-[#e9e4c9] p-2 text-center">
-                  <span className="block font-pixel text-[8px] text-[#1a1c2c]/70">
-                    TOTAL XP
-                  </span>
-                  <span className="font-pixel text-xs sm:text-sm text-[#ef7d57]">
-                    {totalXp}
-                  </span>
-                </div>
-              </div>
-
-              {/* Segmented Green/Red Result Bar */}
-              <div className="mt-2.5 w-full h-3 border-2 border-black bg-[#1a1c2c] flex">
-                {correctCount > 0 && (
-                  <div
-                    className="h-full bg-[#38b764]"
-                    style={{ width: `${(correctCount / total) * 100}%` }}
-                  />
-                )}
-                {wrongCount > 0 && (
-                  <div
-                    className="h-full bg-[#e43b44]"
-                    style={{ width: `${(wrongCount / total) * 100}%` }}
-                  />
-                )}
-              </div>
             </div>
           </div>
 
-          <div className="mt-3.5 pt-3 border-t-2 border-black/15 flex flex-wrap items-center justify-center gap-2">
-            {missedQuestions.length > 0 && (
-              <button
-                type="button"
-                onClick={() => onRetryMissed(missedQuestions)}
-                className="pixel-btn px-3.5 py-2 bg-[#ffcd75] hover:bg-[#ffd98f] text-[#1a1c2c] !text-[9px] sm:!text-[10px]"
+          <div className="flex items-center gap-3 shrink-0">
+            <div className="text-right">
+              <div
+                className="text-[11px]"
+                style={{ color: 'var(--q-ink-muted)' }}
               >
-                ↻ RETRY MISSED ({missedQuestions.length})
-              </button>
+                Accuracy
+              </div>
+              <div className="font-mono text-xl sm:text-2xl font-bold tabular-nums">
+                {accuracy}%
+              </div>
+            </div>
+            <div
+              className="w-11 h-11 sm:w-12 sm:h-12 rounded-xl border flex items-center justify-center font-mono text-lg sm:text-xl font-bold"
+              style={{
+                backgroundColor: rankBg,
+                borderColor: rankColor,
+                color: rankColor,
+              }}
+            >
+              {rank.grade}
+            </div>
+          </div>
+        </div>
+
+        {/* Proportional Result Bar */}
+        <div className="space-y-2">
+          <div
+            className="h-2.5 w-full rounded-full overflow-hidden flex gap-1"
+            style={{ backgroundColor: 'var(--q-surface-muted)' }}
+          >
+            {correctCount > 0 && (
+              <div
+                className="h-full rounded-full"
+                style={{
+                  width: `${(correctCount / total) * 100}%`,
+                  backgroundColor: 'var(--q-success)',
+                }}
+              />
             )}
+            {wrongCount > 0 && (
+              <div
+                className="h-full rounded-full"
+                style={{
+                  width: `${(wrongCount / total) * 100}%`,
+                  backgroundColor: 'var(--q-error)',
+                }}
+              />
+            )}
+          </div>
+          <div
+            className="flex flex-wrap items-center justify-between gap-2 text-xs font-mono tabular-nums"
+            style={{ color: 'var(--q-ink-muted)' }}
+          >
+            <span>
+              {correctCount} correct • {wrongCount} missed
+            </span>
+            <span>{totalXp} XP earned</span>
+          </div>
+        </div>
+
+        {/* Mobile-friendly Action Stack */}
+        <div
+          className="pt-4 border-t flex flex-col sm:flex-row sm:flex-wrap sm:items-center gap-2.5 no-print"
+          style={{ borderColor: 'var(--q-border)' }}
+        >
+          {reviewItems.length > 0 && (
+            <button
+              type="button"
+              onClick={() => onRetryMissed(reviewItems)}
+              className="q-btn-primary w-full sm:w-auto"
+            >
+              <IconRefresh size={15} />
+              <span>Retry missed &amp; flagged ({reviewItems.length})</span>
+            </button>
+          )}
+
+          <div className="grid grid-cols-2 sm:flex items-center gap-2">
             {onShuffleReplayAll && (
               <button
                 type="button"
                 onClick={onShuffleReplayAll}
-                className="pixel-btn px-3.5 py-2 bg-[#3b4678] hover:bg-[#4b5896] text-white !text-[9px] sm:!text-[10px]"
+                className="q-btn-secondary w-full sm:w-auto"
               >
-                ⇄ SHUFFLE &amp; REPLAY
+                <IconShuffle size={15} />
+                <span>Shuffle</span>
+              </button>
+            )}
+            {reviewItems.length > 0 && (
+              <button
+                type="button"
+                onClick={handleCopyCramSheet}
+                className="q-btn-secondary w-full sm:w-auto"
+              >
+                {copied ? <IconCheck size={14} /> : <IconCopy size={14} />}
+                <span>{copied ? 'Copied!' : 'Copy sheet'}</span>
+              </button>
+            )}
+          </div>
+
+          <div className="flex items-center justify-between sm:justify-end gap-2 sm:ml-auto">
+            {reviewItems.length > 0 && (
+              <button
+                type="button"
+                onClick={() => window.print()}
+                className="q-btn-ghost"
+              >
+                <IconPrinter size={14} />
+                <span>Print</span>
               </button>
             )}
             <button
               type="button"
               onClick={onPlayAgainNewPdf}
-              className="pixel-btn px-3.5 py-2 bg-[#38b764] hover:bg-[#42cb71] text-white !text-[9px] sm:!text-[10px]"
+              className="q-btn-ghost"
             >
-              ▶ UPLOAD NEW PDF
+              <IconUpload size={14} />
+              <span>New PDF</span>
             </button>
           </div>
         </div>
       </section>
 
-      {/* Compact Scrollable Missed Questions Review Log */}
-      <section className="pixel-panel-dark p-3.5">
-        <h2 className="font-pixel text-[10px] text-[#ffcd75] mb-2">
-          REVIEW LOG ({missedQuestions.length} MISSED)
-        </h2>
+      {/* Review Log */}
+      <section className="space-y-3">
+        <div className="flex items-center justify-between px-1">
+          <h2 className="text-sm font-bold">
+            Review log ({reviewItems.length}{' '}
+            {reviewItems.length === 1 ? 'item' : 'items'})
+          </h2>
+        </div>
 
-        {missedQuestions.length === 0 ? (
-          <div className="border-2 border-black bg-[#38b764] text-white p-3 text-center">
-            <p className="font-pixel text-[10px]">
-              ★ FLAWLESS VICTORY! ZERO MISSED! ★
+        {reviewItems.length === 0 ? (
+          <div
+            className="q-card p-6 text-center space-y-1.5"
+            style={{
+              backgroundColor: 'var(--q-success-soft)',
+              borderColor: 'var(--q-success-border)',
+            }}
+          >
+            <p
+              className="text-sm font-bold"
+              style={{ color: 'var(--q-success)' }}
+            >
+              Flawless session — zero missed or flagged items!
+            </p>
+            <p className="text-xs" style={{ color: 'var(--q-ink-muted)' }}>
+              Shuffle and replay to test recall in a fresh order, or upload your
+              next reviewer.
             </p>
           </div>
         ) : (
-          <div className="space-y-2 max-h-36 overflow-y-auto pr-1">
-            {missedQuestions.map((item) => (
-              <article
-                key={item.id}
-                className="border-2 border-black bg-[#f4f1de] text-[#1a1c2c] p-2.5"
-              >
-                <div className="flex items-center justify-between gap-2 mb-1">
-                  <span className="pixel-badge bg-[#1a1c2c] text-[#ffcd75] !text-[8px] !py-0.5">
-                    Q#{item.number}
+          <div className="space-y-3">
+            {reviewItems.map((item) => (
+              <article key={item.id} className="q-card p-4 sm:p-5 space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <span
+                    className="font-mono text-xs font-semibold px-2 py-0.5 rounded"
+                    style={{
+                      backgroundColor: 'var(--q-surface-muted)',
+                      color: 'var(--q-ink-muted)',
+                    }}
+                  >
+                    Q-{String(item.number).padStart(2, '0')}
                   </span>
-                  <span className="pixel-badge bg-[#e43b44] text-white !text-[8px] !py-0.5">
+                  <span
+                    className="inline-flex items-center gap-1 text-xs font-semibold px-2.5 py-0.5 rounded-full"
+                    style={{
+                      backgroundColor: item.isFlaggedOnly
+                        ? 'var(--q-warn-soft)'
+                        : 'var(--q-error-soft)',
+                      color: item.isFlaggedOnly
+                        ? 'var(--q-warn)'
+                        : 'var(--q-error)',
+                    }}
+                  >
+                    {item.isFlaggedOnly && <IconFlag size={11} filled />}
                     {item.reason}
                   </span>
                 </div>
-                <p className="font-retro font-bold text-xs leading-snug mb-1">
+
+                <p className="text-[15px] sm:text-sm font-semibold leading-relaxed">
                   {item.question}
                 </p>
-                <div className="font-retro text-[11px] space-y-0.5">
-                  <p className="text-[#9e2835]">
-                    <strong>You:</strong> {getOptionText(item, item.userAnswer)}
-                  </p>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
+                  <div
+                    className="p-2.5 rounded-lg border"
+                    style={{
+                      backgroundColor: item.isFlaggedOnly
+                        ? 'var(--q-surface-muted)'
+                        : 'var(--q-error-soft)',
+                      borderColor: item.isFlaggedOnly
+                        ? 'var(--q-border)'
+                        : 'var(--q-error-border)',
+                    }}
+                  >
+                    <strong
+                      style={{
+                        color: item.isFlaggedOnly
+                          ? 'var(--q-ink)'
+                          : 'var(--q-error)',
+                      }}
+                    >
+                      Your answer:
+                    </strong>{' '}
+                    {getOptionText(item, item.userAnswer)}
+                  </div>
+
                   {item.correctAnswer && (
-                    <p className="text-[#1f7a41] font-bold">
-                      <strong>Correct:</strong>{' '}
+                    <div
+                      className="p-2.5 rounded-lg border"
+                      style={{
+                        backgroundColor: 'var(--q-success-soft)',
+                        borderColor: 'var(--q-success-border)',
+                      }}
+                    >
+                      <strong style={{ color: 'var(--q-success)' }}>
+                        Correct answer:
+                      </strong>{' '}
                       {getOptionText(item, item.correctAnswer)}
-                    </p>
+                    </div>
                   )}
-                  <p className="pt-1 text-[#1a1c2c]/85">
-                    <strong>Why:</strong>{' '}
-                    {buildAnswerExplanation(item, item.userAnswer)}
-                  </p>
                 </div>
+
+                <p
+                  className="text-xs sm:text-sm leading-relaxed"
+                  style={{ color: 'var(--q-ink-muted)' }}
+                >
+                  <strong style={{ color: 'var(--q-ink)' }}>Why:</strong>{' '}
+                  {buildAnswerExplanation(item, item.userAnswer)}
+                </p>
               </article>
             ))}
           </div>

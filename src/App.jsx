@@ -3,14 +3,29 @@ import LivePixelBackground from './components/LivePixelBackground.jsx';
 import PdfUploader from './components/PdfUploader.jsx';
 import QuizArena from './components/QuizArena.jsx';
 import ResultScreen from './components/ResultScreen.jsx';
+import TopBar from './components/TopBar.jsx';
 import { SAMPLE_DECK } from './data/sampleDeck.js';
 import { applyAnswerKeyText, shuffleQuestions } from './utils/pdfParser.js';
-import { clearSession, loadSession, saveSession } from './utils/storage.js';
 import {
-  playSfx,
-  startXmasBgm,
-  stopXmasBgm,
-} from './utils/soundEffects.js';
+  clearSession,
+  deleteSavedDeck,
+  loadSavedDecks,
+  loadSession,
+  loadTheme,
+  saveDeckToLibrary,
+  saveSession,
+  saveTheme,
+  updateDeckBestScore,
+  updateSavedDeckQuestionAnswer,
+} from './utils/storage.js';
+import { playSfx, setBgmTrack, stopAllBgm } from './utils/soundEffects.js';
+import { usePwaInstall } from './utils/usePwaInstall.js';
+
+const THEME_META_COLOR = {
+  xmas: '#ffffff',
+  meadow: '#ffffff',
+  night: '#181d2c',
+};
 
 const EMPTY_SESSION = {
   screen: 'upload', // 'upload' | 'quiz' | 'result'
@@ -18,19 +33,37 @@ const EMPTY_SESSION = {
   questions: [],
   hasAnswerKey: true,
   selfCheckMode: false,
+  studyMode: 'practice', // 'practice' | 'exam'
+  examSecondsLeft: null,
   currentIndex: 0,
   selectedAnswers: {},
   selfCheckMarks: {},
   revealedHints: {},
+  flaggedIds: {},
 };
 
 export default function App() {
+  const pwaInstall = usePwaInstall();
+  const [theme, setTheme] = useState(() => loadTheme());
+  const [savedDecks, setSavedDecks] = useState(() => loadSavedDecks());
   const [session, setSession] = useState(() => {
     const saved = loadSession();
     return saved ? { ...EMPTY_SESSION, ...saved } : EMPTY_SESSION;
   });
   const [soundEnabled, setSoundEnabled] = useState(true);
-  const [bgmEnabled, setBgmEnabled] = useState(false);
+  const [bgmTrack, setBgmTrackState] = useState('off');
+  const [customBgmName, setCustomBgmName] = useState('');
+  const [customBgmUrl, setCustomBgmUrl] = useState('');
+
+  // Sync theme attribute on <html> and mobile status-bar theme-color
+  useEffect(() => {
+    document.documentElement.setAttribute('data-theme', theme);
+    saveTheme(theme);
+    const meta = document.querySelector('meta[name="theme-color"]');
+    if (meta) {
+      meta.setAttribute('content', THEME_META_COLOR[theme] || '#ffffff');
+    }
+  }, [theme]);
 
   // Sync active quiz/result session to localStorage
   useEffect(() => {
@@ -41,26 +74,79 @@ export default function App() {
     }
   }, [session]);
 
-  // Clean up Christmas BGM on unmount
+  // Countdown timer when in Timed Mock Exam mode
   useEffect(() => {
-    return () => stopXmasBgm();
-  }, []);
+    if (
+      session.screen !== 'quiz' ||
+      session.studyMode !== 'exam' ||
+      session.examSecondsLeft === null
+    ) {
+      return undefined;
+    }
+    if (session.examSecondsLeft <= 0) {
+      playSfx('complete', soundEnabled);
+      setSession((prev) => ({ ...prev, screen: 'result' }));
+      return undefined;
+    }
+    const timer = window.setInterval(() => {
+      setSession((prev) => {
+        if (prev.examSecondsLeft === null || prev.examSecondsLeft <= 0) {
+          return prev;
+        }
+        return { ...prev, examSecondsLeft: prev.examSecondsLeft - 1 };
+      });
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [session.screen, session.studyMode, session.examSecondsLeft, soundEnabled]);
 
-  const handleToggleBgm = useCallback(() => {
-    setBgmEnabled((prev) => {
-      const next = !prev;
-      if (next) {
-        startXmasBgm();
-      } else {
-        stopXmasBgm();
-      }
-      return next;
-    });
-  }, []);
+  // Clean up audio on unmount
+  useEffect(() => {
+    return () => {
+      stopAllBgm();
+      if (customBgmUrl) URL.revokeObjectURL(customBgmUrl);
+    };
+  }, [customBgmUrl]);
+
+  const handleSelectBgm = useCallback(
+    (trackId) => {
+      setBgmTrackState(trackId);
+      setBgmTrack(trackId, customBgmUrl);
+    },
+    [customBgmUrl]
+  );
+
+  const handleUploadCustomBgm = useCallback(
+    (file) => {
+      if (customBgmUrl) URL.revokeObjectURL(customBgmUrl);
+      const url = URL.createObjectURL(file);
+      const cleanName = file.name.replace(/\.[^.]+$/, '');
+      setCustomBgmUrl(url);
+      setCustomBgmName(cleanName);
+      setBgmTrackState('custom');
+      setBgmTrack('custom', url);
+    },
+    [customBgmUrl]
+  );
 
   const handleDeckLoaded = useCallback(
-    ({ title, questions, hasAnswerKey, selfCheckMode }) => {
+    ({
+      title,
+      questions,
+      hasAnswerKey,
+      selfCheckMode,
+      studyMode = 'practice',
+      examMinutes = null,
+      skipLibrarySave = false,
+    }) => {
       playSfx('complete', soundEnabled);
+      if (!skipLibrarySave) {
+        const updated = saveDeckToLibrary({
+          title,
+          questions,
+          hasAnswerKey,
+        });
+        setSavedDecks(updated);
+      }
       const randomized = shuffleQuestions(questions);
       setSession({
         screen: 'quiz',
@@ -68,23 +154,51 @@ export default function App() {
         questions: randomized,
         hasAnswerKey,
         selfCheckMode,
+        studyMode,
+        examSecondsLeft:
+          studyMode === 'exam' && examMinutes ? examMinutes * 60 : null,
         currentIndex: 0,
         selectedAnswers: {},
         selfCheckMarks: {},
         revealedHints: {},
+        flaggedIds: {},
       });
     },
     [soundEnabled]
   );
 
-  const handleLoadSample = useCallback(() => {
-    handleDeckLoaded({
-      title: SAMPLE_DECK.title,
-      questions: SAMPLE_DECK.questions,
-      hasAnswerKey: SAMPLE_DECK.hasAnswerKey,
-      selfCheckMode: false,
-    });
-  }, [handleDeckLoaded]);
+  const handleLoadSample = useCallback(
+    ({ studyMode = 'practice', examMinutes = null } = {}) => {
+      handleDeckLoaded({
+        title: SAMPLE_DECK.title,
+        questions: SAMPLE_DECK.questions,
+        hasAnswerKey: SAMPLE_DECK.hasAnswerKey,
+        selfCheckMode: false,
+        studyMode,
+        examMinutes,
+        skipLibrarySave: true,
+      });
+    },
+    [handleDeckLoaded]
+  );
+
+  const handleOpenSavedDeck = useCallback(
+    (deck, { studyMode = 'practice', examMinutes = null } = {}) => {
+      handleDeckLoaded({
+        title: deck.title,
+        questions: deck.questions,
+        hasAnswerKey: deck.hasAnswerKey,
+        selfCheckMode: !deck.hasAnswerKey,
+        studyMode,
+        examMinutes,
+      });
+    },
+    [handleDeckLoaded]
+  );
+
+  const handleDeleteSavedDeck = useCallback((deckId) => {
+    setSavedDecks(deleteSavedDeck(deckId));
+  }, []);
 
   const handleApplyAnswerKey = useCallback(
     (rawKeyText) => {
@@ -109,6 +223,27 @@ export default function App() {
         playSfx('complete', soundEnabled);
       }
       return appliedCount;
+    },
+    [soundEnabled]
+  );
+
+  const handleFixQuestionAnswer = useCallback(
+    (questionId, correctLetter) => {
+      playSfx('click', soundEnabled);
+      setSession((prev) => {
+        const updatedDecks = updateSavedDeckQuestionAnswer(
+          prev.deckTitle,
+          questionId,
+          correctLetter
+        );
+        setSavedDecks(updatedDecks);
+        return {
+          ...prev,
+          questions: prev.questions.map((q) =>
+            q.id === questionId ? { ...q, correctAnswer: correctLetter } : q
+          ),
+        };
+      });
     },
     [soundEnabled]
   );
@@ -143,6 +278,16 @@ export default function App() {
     }));
   }, []);
 
+  const handleToggleFlag = useCallback((questionId) => {
+    setSession((prev) => ({
+      ...prev,
+      flaggedIds: {
+        ...prev.flaggedIds,
+        [questionId]: !prev.flaggedIds[questionId],
+      },
+    }));
+  }, []);
+
   const handleNavigate = useCallback((nextIndex) => {
     setSession((prev) => {
       const clamped = Math.max(
@@ -154,7 +299,22 @@ export default function App() {
   }, []);
 
   const handleFinish = useCallback(() => {
-    setSession((prev) => ({ ...prev, screen: 'result' }));
+    setSession((prev) => {
+      const total = prev.questions.length;
+      let correct = 0;
+      for (const q of prev.questions) {
+        if (!q.correctAnswer) {
+          if (prev.selfCheckMarks[q.id] === 'correct') correct += 1;
+        } else if (prev.selectedAnswers[q.id] === q.correctAnswer) {
+          correct += 1;
+        }
+      }
+      if (total > 0) {
+        const acc = Math.round((correct / total) * 100);
+        setSavedDecks(updateDeckBestScore(prev.deckTitle, acc));
+      }
+      return { ...prev, screen: 'result' };
+    });
   }, []);
 
   const handleRetryMissed = useCallback(
@@ -175,14 +335,17 @@ export default function App() {
       setSession((prev) => ({
         ...prev,
         screen: 'quiz',
-        deckTitle: prev.deckTitle.includes('(Missed Review)')
+        studyMode: 'practice',
+        examSecondsLeft: null,
+        deckTitle: prev.deckTitle.includes('(Review)')
           ? prev.deckTitle
-          : `${prev.deckTitle} (Missed Review)`,
+          : `${prev.deckTitle} (Review)`,
         questions: randomizedMissed,
         currentIndex: 0,
         selectedAnswers: {},
         selfCheckMarks: {},
         revealedHints: {},
+        flaggedIds: {},
       }));
     },
     [soundEnabled]
@@ -193,11 +356,14 @@ export default function App() {
     setSession((prev) => ({
       ...prev,
       screen: 'quiz',
+      studyMode: 'practice',
+      examSecondsLeft: null,
       questions: shuffleQuestions(prev.questions),
       currentIndex: 0,
       selectedAnswers: {},
       selfCheckMarks: {},
       revealedHints: {},
+      flaggedIds: {},
     }));
   }, [soundEnabled]);
 
@@ -206,64 +372,77 @@ export default function App() {
     setSession(EMPTY_SESSION);
   }, []);
 
-  return (
-    <div className="min-h-screen relative flex flex-col justify-between">
-      <LivePixelBackground />
+  const isCompactBg = session.screen !== 'upload';
 
-      <div className="relative z-10 flex-1 flex flex-col justify-center w-full">
+  return (
+    <div className="min-h-screen relative flex flex-col">
+      <LivePixelBackground theme={theme} compact={isCompactBg} />
+
+      <TopBar
+        theme={theme}
+        onChangeTheme={setTheme}
+        bgmTrack={bgmTrack}
+        customBgmName={customBgmName}
+        onSelectBgm={handleSelectBgm}
+        onUploadCustomBgm={handleUploadCustomBgm}
+        soundEnabled={soundEnabled}
+        onToggleSound={() => setSoundEnabled((s) => !s)}
+        deckTitle={session.screen !== 'upload' ? session.deckTitle : ''}
+        showExit={session.screen === 'quiz'}
+        onExit={handleReset}
+        pwaInstall={pwaInstall}
+      />
+
+      <div className="relative z-10 flex-1 flex flex-col justify-start w-full">
         {session.screen === 'upload' && (
           <PdfUploader
+            theme={theme}
+            savedDecks={savedDecks}
+            pwaInstall={pwaInstall}
             onDeckLoaded={handleDeckLoaded}
             onLoadSample={handleLoadSample}
-            bgmEnabled={bgmEnabled}
-            onToggleBgm={handleToggleBgm}
-            soundEnabled={soundEnabled}
-            onToggleSound={() => setSoundEnabled((s) => !s)}
+            onOpenSavedDeck={handleOpenSavedDeck}
+            onDeleteSavedDeck={handleDeleteSavedDeck}
           />
         )}
 
         {session.screen === 'quiz' && session.questions.length > 0 && (
           <QuizArena
-            deckTitle={session.deckTitle}
+            theme={theme}
             questions={session.questions}
             currentIndex={session.currentIndex}
             selectedAnswers={session.selectedAnswers}
             selfCheckMarks={session.selfCheckMarks}
-            selfCheckMode={session.selfCheckMode}
             revealedHints={session.revealedHints}
+            flaggedIds={session.flaggedIds}
+            studyMode={session.studyMode}
+            examSecondsLeft={session.examSecondsLeft}
             soundEnabled={soundEnabled}
-            onToggleSound={() => setSoundEnabled((s) => !s)}
-            bgmEnabled={bgmEnabled}
-            onToggleBgm={handleToggleBgm}
             onSelectAnswer={handleSelectAnswer}
             onSelfCheckMark={handleSelfCheckMark}
             onApplyAnswerKey={handleApplyAnswerKey}
+            onFixQuestionAnswer={handleFixQuestionAnswer}
             onToggleHint={handleToggleHint}
+            onToggleFlag={handleToggleFlag}
             onNavigate={handleNavigate}
             onFinish={handleFinish}
-            onReset={handleReset}
           />
         )}
 
         {session.screen === 'result' && session.questions.length > 0 && (
           <ResultScreen
+            theme={theme}
             deckTitle={session.deckTitle}
             questions={session.questions}
             selectedAnswers={session.selectedAnswers}
             selfCheckMarks={session.selfCheckMarks}
-            selfCheckMode={session.selfCheckMode}
-            bgmEnabled={bgmEnabled}
-            onToggleBgm={handleToggleBgm}
+            flaggedIds={session.flaggedIds}
             onRetryMissed={handleRetryMissed}
             onShuffleReplayAll={handleShuffleReplayAll}
             onPlayAgainNewPdf={handleReset}
           />
         )}
       </div>
-
-      <footer className="relative z-10 py-1.5 text-center font-pixel text-[8px] text-[#1a1c2c] bg-[#f0f7ff]/85 border-t-2 border-black select-none">
-        ❄ QUIXAM XMAS EDITION • NO TIMER ❄
-      </footer>
     </div>
   );
 }
